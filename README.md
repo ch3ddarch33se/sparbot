@@ -1,6 +1,6 @@
 # SparBot
 
-A PvP sparring partner for Minecraft 1.8.9. It moves, combos, takes knockback, uses items and bridges like another player, in your own world.
+PvP sparring bots for Minecraft 1.8.9 (Forge). Fight one, team up with one in a 2v2, or watch two spar. They move, combo, take knockback, bridge and use any kit like another player, and learn how you play. Everything happens in your own world.
 
 > **Use a throwaway world.** Starting a match replaces your whole inventory and does not give it back.
 
@@ -11,6 +11,8 @@ A PvP sparring partner for Minecraft 1.8.9. It moves, combos, takes knockback, u
 
 Forge is the only requirement. The mod does not change any game code, so it should get along with other mods.
 
+Each Minecraft version has its own branch. This one is on [`1.8.9`](https://github.com/ch3ddarch33se/sparbot/tree/1.8.9), and `main` has the same code.
+
 ## Use
 
 Open a singleplayer world and press **K** or type `/spar`. The menu has the mode, the kit and the sliders. Sliders also work in the middle of a fight. You can change the key in Controls. Shift-click the mode or the kit to go through the options backwards.
@@ -19,7 +21,9 @@ Open a singleplayer world and press **K** or type `/spar`. The menu has the mode
 - **Watch 2 bots:** you spectate Red against Blue, each with its own difficulty, ping and FPS. The screen shows live numbers and what each bot is doing, and after every round what to copy and what to avoid.
 - **2v2 with a bot:** you and a bot teammate against two bots. Teammates can't hurt each other. If you go down you spectate until one side is out. **Settings for** picks which of the three bots the sliders change.
 
-Commands do the same: `/spar start 70 classic`, `/spar watch bow`, `/spar 2v2 classic`, `/spar ping 80`, `/spar botping 120`, `/spar fps 60`, `/spar cps 11 9 7`, `/spar cps auto`, `/spar arena on`, `/spar hide on`, `/spar forget`, `/spar stop`.
+Commands do the same: `/spar start 70 classic`, `/spar watch bow`, `/spar 2v2 classic`, `/spar ping 80`, `/spar botping 120`, `/spar fps 60`, `/spar cps 11 9 7`, `/spar cps auto`, `/spar arena on`, `/spar hide on`, `/spar forget`, `/spar stop`. For the difficulty you can also say `slowest`, `easy`, `average`, `hard`, `insane` or `limit`.
+
+The sliders and options go back to normal when you restart the game. Your custom kit and what the bot learned are kept.
 
 It works with cheats off. If you open your world to LAN, only you can see the bots, even if your friends have the mod too. They can still see you, the blocks you both place, and hear the hits, unless you turn on Hide fight.
 
@@ -38,6 +42,8 @@ Measured with bots at level 60 against opponents that always do the same thing, 
 | Rushes, on ground with ledges, after round 40 | 268 of 396 | 332 of 684 |
 
 It learns the wall within about 10 rounds. The other two take longer. Real players change what they do, so expect it to be less clear against you.
+
+One thing it does not have to learn: with a bow, arrows and no real melee weapon, like in the bow kit, it always shoots. It keeps its distance, strafes and dodges your arrows, and only punches when it is out of arrows or climbing out of a hole next to you.
 
 ### It plays any kit
 
@@ -94,7 +100,7 @@ Singleplayer ignores hits of 0 damage on players, so rods do nothing. 1.8 server
 At every level:
 
 - reach is never more than the normal 3 blocks, and never through blocks
-- the bow is fully drawn unless you rush it, and arrows are normal arrows
+- the bow is always fully drawn, unless you rush a bot that also has a melee weapon, and arrows are normal arrows
 - it takes the same knockback, fall damage and hunger as you
 - it bridges backwards, sneaking at the edge and looking at the block
 - stuck in a hole, it looks for a way to walk out, then pillars up if it has blocks, then digs steps, at normal digging speed. What it digs is put back after the round
@@ -120,6 +126,8 @@ Ping goes up to 500 ms for each side. Yours delays everything between your game 
 The bot's FPS goes from 5 to 240. Low FPS makes it see you late, and under 20 you also jump from place to place on its screen. The game runs at 20 ticks a second, so 60 and 240 are almost the same.
 
 All of it adds up: a level 100 bot with 100 ms ping reacts after about 200 ms. With high ping or very low FPS a bot can hit you where you just were, as a laggy player can.
+
+### Kits
 
 | Kit | What it is |
 | --- | --- |
@@ -147,6 +155,8 @@ SparBot does nothing on multiplayer servers. The bot runs inside your own world,
 Needs JDK 17 to run Gradle and JDK 8 to compile.
 
     ./gradlew build
+
+On Windows that is `gradlew.bat build`.
 
 The jar is in `build/libs`. Use the one without `-dev`.
 
