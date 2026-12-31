@@ -58,6 +58,8 @@ public class SparBot extends EntityPlayerMP {
     private PathEntity flank;
     private final ArrayDeque<Integer> foes = new ArrayDeque<Integer>(); // what you were holding, seen as late as the rest
 
+    private int climbing; // above 0: on its way out of a hole, and not stopping to shoot
+    private boolean ranged; // a bow and nothing better than fists for up close
     private boolean sealed, walled, trapped; // a wall it cannot jump is in the way, and no way around it
     private int walledTicks, routeCheck, digWait, lastDig;
     private PathEntity route;
@@ -108,7 +110,7 @@ public class SparBot extends EntityPlayerMP {
         own = null;
         clicks = tired = 0;
         wtapTicks = blockTicks = rodTicks = bowTicks = placeCooldown = busyTicks = bridgeTicks = 0;
-        rodCooldown = 20; bowCooldown = 20;
+        rodCooldown = 20; bowCooldown = 20; climbing = 0;
         free();
         foes.clear();
         scene = null;
@@ -360,6 +362,20 @@ public class SparBot extends EntityPlayerMP {
     private void decide(Vec3 at, double dx, double dz, double dist, boolean sees) {
         tacticTicks++;
         if (bowTicks > 0 || rodTicks > 0 || digging != null) return; // in the middle of something
+        ranged = find(ItemBow.class) >= 0 && inventory.hasItem(net.minecraft.init.Items.arrow) && Gear.damage(inventory.getStackInSlot(weapon())) < 3;
+        if (ranged) { // a bow duel: nothing to choose, running in to punch only loses
+            if (scene != null) brain.newRound();
+            scene = null;
+            spot = null;
+            if (sees) tactic = Brain.Tactic.BOW;
+            else if (tactic == Brain.Tactic.BOW || tacticTicks >= 40) {
+                tactic = rand.nextInt(3) == 0 && !trapped && climbing == 0 ? Brain.Tactic.FLANK : Brain.Tactic.RUSH; // goes looking for you
+                flank = null;
+                flankSide = rand.nextBoolean() ? 1 : -1;
+                tacticTicks = 0;
+            }
+            return;
+        }
         int d = dist < 3.5 ? Brain.CLOSE : dist < 8 ? Brain.MID : dist < 16 ? Brain.FAR : Brain.DISTANT;
         double up = at.yCoord - posY;
         int height = target.onGround && onGround || scene == null ? up > 0.8 ? Brain.HIGHER : up < -0.8 ? Brain.LOWER : Brain.LEVEL : scene.height;
@@ -397,11 +413,12 @@ public class SparBot extends EntityPlayerMP {
     /** It hit or got hit. */
     void feel(double r) {
         lastFelt = ticksExisted;
+        if (ranged) return;
         brain.feel(r);
         if (tactic == Brain.Tactic.FLANK) brain.memory.sides = MathHelper.clamp_double(brain.memory.sides + flankSide * Math.signum(r) * 0.2, -0.8, 0.8);
     }
 
-    void roundOver(boolean won) { brain.roundOver(won, skill.guess); }
+    void roundOver(boolean won) { if (ranged) brain.newRound(); else brain.roundOver(won, skill.guess); }
 
     private int floor(double x, double z, double y) {
         BlockPos p = new BlockPos(x, y + 1.01, z);
@@ -905,7 +922,17 @@ public class SparBot extends EntityPlayerMP {
 
     private boolean shoot(Vec3 at, double dist, boolean sees) {
         int bow = find(ItemBow.class);
-        boolean only = bow >= 0 && find(ItemSword.class) < 0;
+        if (climbing > 0) climbing--;
+        if (!ranged || onGround && at.yCoord <= posY + 0.8) climbing = 0;
+        else if (onGround && wallsAround() >= (climbing > 0 ? 3 : 4)) climbing = 30; // long enough for the last step up
+        if (climbing > 0 && !sealed && bowTicks == 0) return false; // getting out comes first, unless there is no way out
+        if (ranged && bowCooldown > 5) bowCooldown = 5;
+        if (ranged && sees && bowTicks == 0 && bowCooldown > 0 && digging == null) {
+            hold(bow);
+            aim(at.xCoord, at.yCoord + 1.4, at.zCoord, true);
+            keepAway(dist, 1);
+            return true;
+        }
         if (bowTicks == 0) {
             if (bow < 0 || bowCooldown > 0 || !sees || !inventory.hasItem(net.minecraft.init.Items.arrow)) return false;
             if (digging != null || tactic != Brain.Tactic.BOW) return false;
@@ -920,17 +947,46 @@ public class SparBot extends EntityPlayerMP {
         double tx = at.xCoord + vx * flight - posX, tz = at.zCoord + vz * flight - posZ;
         turn((float) Math.toDegrees(Math.atan2(-tx, tz)),
              arrowPitch(Math.sqrt(tx * tx + tz * tz), at.yCoord + 1.0 - (posY + getEyeHeight() - 0.1)), true);
-        if (--strafeTicks <= 0) { strafeTicks = 10 + rand.nextInt(15); strafeDir = rand.nextBoolean() ? 1 : -1; }
-        double yaw = Math.toRadians(rotationYaw);
-        if (ground(posX + Math.cos(yaw) * strafeDir, posZ + Math.sin(yaw) * strafeDir)) moveStrafing = strafeDir * 0.2f;
-        setSprinting(false);
-        if (bowTicks >= 22 || (!only && !trapped && dist < 3.2)) {
+        keepAway(ranged ? dist : 10, 0.2);
+        if (bowTicks >= 22 || (!ranged && !trapped && dist < 3.2)) {
             stopUsingItem();
             bowTicks = 0;
             bowCooldown = 5;
             tacticTicks = 100; // think again
         }
         return true;
+    }
+
+    /** Steps sideways to be hard to hit, and out of the way of your arrows. Backs off when you are close, comes nearer when you are far. */
+    private void keepAway(double dist, double speed) {
+        int dodge = arrowComing();
+        if (dodge != 0) { strafeDir = dodge; strafeTicks = 6; }
+        else if (--strafeTicks <= 0) {
+            strafeTicks = 10 + rand.nextInt(15);
+            strafeDir = chance(0.5 + skill.strafe / 2) ? rand.nextBoolean() ? 1 : -1 : 0;
+        }
+        double yaw = Math.toRadians(rotationYaw), fx = -Math.sin(yaw), fz = Math.cos(yaw), sx = Math.cos(yaw), sz = Math.sin(yaw);
+        int forward = dist < 7 ? -1 : dist > 28 ? 1 : 0;
+        if (!clear(fx * forward, fz * forward)) forward = 0;
+        if (!clear(sx * strafeDir, sz * strafeDir)) {
+            strafeDir = -strafeDir;
+            if (!clear(sx * strafeDir, sz * strafeDir)) strafeDir = 0;
+        }
+        setSprinting(forward > 0 && speed == 1 && getFoodStats().getFoodLevel() > 6);
+        moveForward = (float) (forward * speed);
+        moveStrafing = (float) (strafeDir * speed);
+        if (isInWater() || isInLava() || forward > 0 && isCollidedHorizontally && onGround) isJumping = true;
+    }
+
+    /** On how many of the 4 sides there is a wall it cannot jump. On all of them, it is in a hole. */
+    private int wallsAround() {
+        return (wallAhead(1, 0, 2) ? 1 : 0) + (wallAhead(-1, 0, 2) ? 1 : 0) + (wallAhead(0, 1, 2) ? 1 : 0) + (wallAhead(0, -1, 2) ? 1 : 0);
+    }
+
+    /** Nothing to burn in and no hole or drop there. */
+    private boolean clear(double x, double z) {
+        BlockPos p = new BlockPos(posX + x * 1.2, posY - 0.5, posZ + z * 1.2);
+        return (solid(p) || solid(p.down()) || solid(p.up())) && !hands.danger(posX + x * 0.9, posZ + z * 0.9);
     }
 
     /** Finds the angle a fully drawn arrow needs, by trying its flight. */

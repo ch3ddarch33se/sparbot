@@ -1,6 +1,6 @@
 plugins { java; id("gg.essential.loom") version "0.10.0.+" }
 group = "sparbot"
-version = "1.2.0"
+version = "1.2.1"
 java { toolchain.languageVersion.set(JavaLanguageVersion.of(8)) }
 loom {
     // Forge 1.8.9 starts through launchwrapper, not the newer launcher the plugin assumes

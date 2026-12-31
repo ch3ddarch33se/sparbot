@@ -7,7 +7,7 @@ A PvP sparring partner for Minecraft 1.8.9. It moves, combos, takes knockback, u
 ## Install
 
 1. Install Forge for Minecraft 1.8.9 (built against 11.15.1.2318).
-2. Download `sparbot-1.2.0.jar` from [Releases](https://github.com/ch3ddarch33se/sparbot/releases) and put it in your `mods` folder.
+2. Download `sparbot-1.2.1.jar` from [Releases](https://github.com/ch3ddarch33se/sparbot/releases) and put it in your `mods` folder.
 
 Forge is the only requirement. The mod does not change any game code, so it should get along with other mods.
 

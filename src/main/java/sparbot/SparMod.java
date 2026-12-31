@@ -12,7 +12,7 @@ import net.minecraftforge.fml.common.event.FMLServerStoppingEvent;
  * Everything here runs inside your own singleplayer or LAN world. When you join someone else's server that
  * world does not exist, so there is no bot, no command and nothing for the mod to do.
  */
-@Mod(modid = "sparbot", name = "SparBot", version = "1.2.0", clientSideOnly = true,
+@Mod(modid = "sparbot", name = "SparBot", version = "1.2.1", clientSideOnly = true,
      acceptedMinecraftVersions = "[1.8.9]", acceptableRemoteVersions = "*")
 public class SparMod {
     static volatile Match match;
