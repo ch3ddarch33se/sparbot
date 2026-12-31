@@ -17,7 +17,7 @@ class SparCommand extends CommandBase {
 
     @Override public String getCommandName() { return "spar"; }
     @Override public String getCommandUsage(ICommandSender s) {
-        return "/spar, /spar start [0-100] [kit], /spar watch [kit], /spar ping <ms>, /spar botping <ms>, /spar fps <n>, /spar cps <burst> <regular> <long> or auto, /spar stop";
+        return "/spar, /spar start [0-100] [kit], /spar watch [kit], /spar 2v2 [kit], /spar ping <ms>, /spar botping <ms>, /spar fps <n>, /spar cps <burst> <regular> <long> or auto, /spar arena <on or off>, /spar hide <on or off>, /spar forget, /spar stop";
     }
     @Override public int getRequiredPermissionLevel() { return 0; }
 
@@ -37,11 +37,20 @@ class SparCommand extends CommandBase {
                 if (!SparMod.stop()) throw new CommandException("There is no match running.");
                 return;
             }
-            if (a.equals("start") || a.equals("watch")) { start = true; Settings.watch = a.equals("watch"); }
+            if (a.equals("forget")) { Menu.forget(); p.addChatMessage(new ChatComponentText("The bots forgot what they learned.")); return; }
+            if (a.equals("start") || a.equals("watch") || a.equals("2v2")) {
+                start = true;
+                Settings.mode = a.equals("watch") ? Settings.Mode.WATCH : a.equals("2v2") ? Settings.Mode.DUO : Settings.Mode.FIGHT;
+            }
             else if (a.equals("ping") || a.equals("botping")) {
                 if (++i >= args.length) throw new CommandException("Say how many ms, like /spar " + a + " 100");
                 int ms = parseInt(args[i], 0, Settings.MAX_PING);
                 if (a.equals("ping")) Settings.playerPing = ms; else Settings.BOT.ping = ms;
+            }
+            else if (a.equals("arena") || a.equals("hide")) {
+                if (++i >= args.length || !args[i].toLowerCase().matches("on|off")) throw new CommandException("Say on or off, like /spar " + a + " on");
+                boolean on = args[i].equalsIgnoreCase("on");
+                if (a.equals("arena")) Settings.arena = on; else Settings.hide = on;
             }
             else if (a.equals("fps")) {
                 if (++i >= args.length) throw new CommandException("Say how many, like /spar fps 60");
@@ -70,11 +79,11 @@ class SparCommand extends CommandBase {
         }
         if (start) SparMod.start(p);
         else p.addChatMessage(new ChatComponentText("Bot difficulty " + Skill.name(Settings.BOT.skill) + ", bot ping " + Settings.BOT.ping
-            + " ms, bot FPS " + Settings.BOT.fps + ", bot CPS " + Menu.cpsText(Settings.BOT) + ", your ping " + Settings.playerPing + " ms, kit " + Settings.kit.name().toLowerCase()));
+            + " ms, bot FPS " + Settings.BOT.fps + ", bot CPS " + Menu.cpsText(Settings.BOT) + ", your ping " + Settings.playerPing + " ms, kit " + Settings.kit.name().toLowerCase() + ", endless arena " + (Settings.arena ? "on" : "off") + ", hide fight " + (Settings.hide ? "on" : "off")));
     }
 
     @Override public List<String> addTabCompletionOptions(ICommandSender s, String[] args, BlockPos pos) {
-        List<String> all = new ArrayList<String>(Arrays.asList("start", "watch", "stop", "ping", "botping", "fps", "cps", "auto"));
+        List<String> all = new ArrayList<String>(Arrays.asList("start", "watch", "2v2", "stop", "ping", "botping", "fps", "cps", "auto", "arena", "hide", "forget", "on", "off"));
         all.addAll(LEVELS);
         for (Kit k : Kit.values()) all.add(k.name().toLowerCase());
         return getListOfStringsMatchingLastWord(args, all);

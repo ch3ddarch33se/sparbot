@@ -36,7 +36,18 @@ final class Settings {
     static final Fighter BOT = new Fighter(Skill.AVERAGE), RED = new Fighter(Skill.AVERAGE), BLUE = new Fighter(Skill.AVERAGE);
     static volatile int playerPing;
     static volatile Kit kit = Kit.CLASSIC;
-    static volatile boolean watch;
+    enum Mode {
+        FIGHT("fight a bot"), WATCH("watch 2 bots"), DUO("2v2 with a bot");
+        final String text;
+        Mode(String text) { this.text = text; }
+    }
+    static volatile Mode mode = Mode.FIGHT;
+    /** The other two bots of a 2v2. BOT is the first enemy. */
+    static final Fighter MATE = new Fighter(Skill.AVERAGE), FOE2 = new Fighter(Skill.AVERAGE);
+    /** On: fight in an endless flat world. Off: fight where you stand. */
+    static volatile boolean arena;
+    /** On: nobody else in your world sees or hears the fight, and mobs ignore it. */
+    static volatile boolean hide;
 
     static int clamp(int v, int max) { return Math.max(0, Math.min(max, v)); }
 }

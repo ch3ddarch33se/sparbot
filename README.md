@@ -7,20 +7,57 @@ A PvP sparring partner for Minecraft 1.8.9. It moves, combos, takes knockback, u
 ## Install
 
 1. Install Forge for Minecraft 1.8.9 (built against 11.15.1.2318).
-2. Download `sparbot-1.0.0.jar` from [Releases](https://github.com/ch3ddarch33se/sparbot/releases) and put it in your `mods` folder.
+2. Download `sparbot-1.1.0.jar` from [Releases](https://github.com/ch3ddarch33se/sparbot/releases) and put it in your `mods` folder.
 
 Forge is the only requirement. The mod does not change any game code, so it should get along with other mods.
 
 ## Use
 
-Open a singleplayer world and press **K** or type `/spar`. The menu has the mode, the kit and the sliders. Sliders also work in the middle of a fight. You can change the key in Controls.
+Open a singleplayer world and press **K** or type `/spar`. The menu has the mode, the kit and the sliders. Sliders also work in the middle of a fight. You can change the key in Controls. Shift-click the mode or the kit to go through the options backwards.
 
 - **Fight a bot:** sliders for the bot's difficulty, ping and FPS, and for your own ping.
 - **Watch 2 bots:** you spectate Red against Blue, each with its own difficulty, ping and FPS. The screen shows live numbers and what each bot is doing, and after every round what to copy and what to avoid.
+- **2v2 with a bot:** you and a bot teammate against two bots. Teammates can't hurt each other. If you go down you spectate until one side is out. **Settings for** picks which of the three bots the sliders change.
 
-Commands do the same: `/spar start 70 classic`, `/spar watch bow`, `/spar ping 80`, `/spar botping 120`, `/spar fps 60`, `/spar cps 11 9 7`, `/spar cps auto`, `/spar stop`.
+Commands do the same: `/spar start 70 classic`, `/spar watch bow`, `/spar 2v2 classic`, `/spar ping 80`, `/spar botping 120`, `/spar fps 60`, `/spar cps 11 9 7`, `/spar cps auto`, `/spar arena on`, `/spar hide on`, `/spar forget`, `/spar stop`.
 
-It works with cheats off. If you open your world to LAN, only you can see the bots, even if your friends have the mod too. They can still see you, the blocks the bots place and hear the hits.
+It works with cheats off. If you open your world to LAN, only you can see the bots, even if your friends have the mod too. They can still see you, the blocks you both place, and hear the hits, unless you turn on Hide fight.
+
+### It learns how you play
+
+The bot has no fixed rules like "use the bow from this far". It has a set of tactics: run in, zigzag in, wait for you, use the rod, shoot, go around, go over, or fight from lower or higher ground. It goes into each round with a plan, scores it by the hits given and taken, and leans towards what beats you. Old rounds slowly fade, so it keeps up when you change. When it settles on something new, it tells you in chat.
+
+It remembers you between fights and between games. **Forget how I play** or `/spar forget` starts over.
+
+Measured with bots at level 60 against opponents that always do the same thing, with learning and with learning switched off:
+
+| Opponent | Rounds won, learning | Rounds won, not learning |
+| --- | --- | --- |
+| Waits behind a wall, rounds 11 to 20 | 55 of 61 | 21 of 79 |
+| Shoots its bow all the time, after round 40 | 203 of 269 | 114 of 202 |
+| Rushes, on ground with ledges, after round 40 | 130 of 191 | 150 of 316 |
+
+It learns the wall within about 10 rounds. The other two take longer. Real players change what they do, so expect it to be less clear against you.
+
+### Endless arena
+
+**On:** you fight in an endless flat world with nothing in the way, always at noon, with no mobs or weather. It is a separate world, so nothing you built is touched, and stopping puts you back where you were. It is cleaned after every round and never saved.
+
+**Off:** you fight where you stand, in whatever terrain is there.
+
+### Hide fight
+
+Nobody else in your world sees or hears you, your projectiles, or blocks changed by the fight, and mobs ignore both of you. When you stop, everyone sees you again, and any blocks that really did change. It applies from the next start.
+
+The others still see your name in the tab list. Blocks they can't see are still solid, so they can bump into them. In the arena you are alone anyway.
+
+### Between rounds
+
+From the end of a round until "Fight!" nobody can move, hit, use or place anything. You can look around and sort your new kit, and it stays sorted for that round.
+
+### Rods, snowballs and eggs
+
+Singleplayer ignores hits of 0 damage on players, so rods do nothing. 1.8 servers let them through, so in a match they do too: no damage, but normal 1.8 knockback. Hypixel does not publish its own numbers, so its rods may feel a little different.
 
 ### Difficulty
 
@@ -39,6 +76,7 @@ At every level:
 - the bow is fully drawn unless you rush it, and arrows are normal arrows
 - it takes the same knockback, fall damage and hunger as you
 - it bridges backwards, sneaking at the edge and looking at the block
+- stuck in a hole, it looks for a way to walk out, then pillars up if it has blocks, then digs steps, at normal digging speed. What it digs is put back after the round
 
 Click speed levels off at 12 on purpose. A player can only take a full hit about twice a second, so good players win with combos, sprint resets, spacing and aim. In a test, a level 100 bot at 8 CPS out-hit an average bot at 18 CPS by 135 to 36.
 
@@ -73,6 +111,7 @@ All of it adds up: a level 100 bot with 100 ms ping reacts after about 200 ms. W
 | sumo | no damage, first out of the ring loses |
 | boxing | no damage, first to 100 hits |
 | combo | very short hit delay and Speed II |
+| custom | your own: click **Edit custom kit** and pick from every item, or copy your inventory. Click an item with an enchanted book to enchant it, and scroll over a stack to change its size |
 
 Nobody dies in a match: the round resets and blocks placed during it are removed. Blocks you break are not put back.
 

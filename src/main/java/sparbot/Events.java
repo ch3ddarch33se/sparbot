@@ -1,12 +1,23 @@
 package sparbot;
 
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLiving;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.entity.projectile.EntityFishHook;
+import net.minecraft.entity.projectile.EntityThrowable;
+import net.minecraft.util.BlockPos;
+import net.minecraft.world.World;
+import net.minecraftforge.common.util.BlockSnapshot;
 import net.minecraftforge.event.entity.EntityJoinWorldEvent;
+import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
+import net.minecraftforge.event.entity.living.LivingSetAttackTargetEvent;
 import net.minecraftforge.event.entity.player.EntityItemPickupEvent;
+import net.minecraftforge.event.entity.player.FillBucketEvent;
 import net.minecraftforge.event.world.BlockEvent;
+import net.minecraftforge.event.world.ExplosionEvent;
 import net.minecraftforge.fml.common.eventhandler.EventPriority;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.PlayerEvent;
@@ -23,14 +34,44 @@ public class Events {
         if (e.phase == TickEvent.Phase.END && SparMod.match != null) SparMod.match.tick();
     }
 
+    /** Tells the bots how that went, which is all they learn from. */
+    static void felt(EntityPlayer by, EntityPlayer victim, float damage) {
+        double worth = pushing ? 0.15 : Math.min(1.5, 0.4 + damage / 10);
+        if (by instanceof SparBot) ((SparBot) by).feel(worth);
+        if (victim instanceof SparBot) ((SparBot) victim).feel(-worth);
+    }
+
+    static boolean pushing;
+
+    /**
+     * Your own world ignores hits of 0 damage on players, so rods, snowballs and eggs do nothing. 1.8 servers let
+     * them through: no damage, but normal knockback, and the hook stays in. This does the same during a match.
+     */
+    @SubscribeEvent public void push(LivingAttackEvent e) {
+        Entity by = e.source.getSourceOfDamage();
+        if (pushing || e.ammount != 0 || !(by instanceof EntityFishHook || by instanceof EntityThrowable)) return;
+        if (e.entity.worldObj.isRemote || !inMatch(e.entity) || !inMatch(e.source.getEntity()) || e.source.getEntity() == e.entity || !SparMod.match.fighting()) return;
+        push(e, by);
+    }
+
+    static void push(LivingAttackEvent e, Entity by) {
+        e.setCanceled(true);
+        pushing = true;
+        try {
+            boolean hit = e.entity.attackEntityFrom(e.source, 0.0001f); // hurt() takes the damage off again
+            if (hit && by instanceof EntityFishHook) ((EntityFishHook) by).caughtEntity = e.entity;
+        } finally { pushing = false; }
+    }
+
     @SubscribeEvent(priority = EventPriority.LOW) public void hurt(LivingHurtEvent e) {
         if (!inMatch(e.entity)) return;
         Match m = SparMod.match;
         if (!m.fighting()) { e.setCanceled(true); return; }
-        boolean fromOther = inMatch(e.source.getEntity()) && e.source.getEntity() != e.entity;
-        if (m.kit.noDamage()) e.ammount = 0;
+        boolean fromOther = m.enemies(e.source.getEntity(), e.entity);
+        if (m.kit.noDamage() || pushing) e.ammount = 0;
         if (m.kit == Kit.COMBO && fromOther) e.entityLiving.hurtResistantTime = 13; // hittable again after 3 ticks
-        if (fromOther) m.hit((EntityPlayer) e.entity);
+        if (fromOther) felt((EntityPlayer) e.source.getEntity(), (EntityPlayer) e.entity, pushing ? 0 : e.ammount);
+        if (fromOther && !pushing) m.hit((EntityPlayer) e.entity);
     }
 
     /** Nobody really dies in a match, the round just resets. */
@@ -38,7 +79,7 @@ public class Events {
         if (!inMatch(e.entity)) return;
         e.setCanceled(true);
         e.entityLiving.setHealth(e.entityLiving.getMaxHealth());
-        SparMod.match.finish(e.entity == SparMod.match.two);
+        SparMod.match.down((EntityPlayerMP) e.entity);
     }
 
     @SubscribeEvent public void pickup(EntityItemPickupEvent e) { if (e.entityPlayer instanceof SparBot) e.setCanceled(true); }
@@ -47,16 +88,60 @@ public class Events {
     @SubscribeEvent public void join(EntityJoinWorldEvent e) {
         if (SparMod.match == null || e.world.isRemote) return;
         Match m = SparMod.match;
-        Entity copy = Hidden.copy(e.entity, m.two);
-        if (copy == null && m.watch) copy = Hidden.copy(e.entity, (SparBot) m.one);
+        if (m.cloak != null) m.cloak.joined(e.entity);
+        Entity copy = null;
+        for (EntityPlayerMP p : m.fighters()) if (copy == null && p instanceof SparBot) copy = Hidden.copy(e.entity, (SparBot) p);
         if (copy == null) return;
         e.setCanceled(true);
         e.world.spawnEntityInWorld(copy);
     }
 
+    private static Cloak cloak(World w) {
+        Match m = SparMod.match;
+        return m != null && !w.isRemote && w == m.world ? m.cloak : null;
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST) public void broke(BlockEvent.BreakEvent e) {
+        if (cloak(e.world) != null && inMatch(e.getPlayer())) cloak(e.world).block(e.pos, e.state);
+    }
+
+    @SubscribeEvent public void bucket(FillBucketEvent e) {
+        Cloak c = cloak(e.world);
+        if (c == null || !inMatch(e.entityPlayer) || e.target == null || e.target.getBlockPos() == null) return;
+        BlockPos p = e.target.getBlockPos(), next = p.offset(e.target.sideHit);
+        c.block(p, e.world.getBlockState(p));
+        c.block(next, e.world.getBlockState(next));
+    }
+
+    @SubscribeEvent public void spread(BlockEvent.NeighborNotifyEvent e) { if (cloak(e.world) != null) cloak(e.world).spread(e.pos, e.state); }
+
+    @SubscribeEvent public void boom(ExplosionEvent.Detonate e) {
+        Cloak c = cloak(e.world);
+        if (c != null && (inMatch(e.explosion.getExplosivePlacedBy()) || c.near(new BlockPos(e.explosion.getPosition())))) for (BlockPos p : e.getAffectedBlocks()) c.block(p, e.world.getBlockState(p));
+    }
+
+    /** While hidden, mobs do not notice either side. */
+    @SubscribeEvent public void target(LivingSetAttackTargetEvent e) {
+        if (e.target != null && e.entityLiving instanceof EntityLiving && cloak(e.entity.worldObj) != null && inMatch(e.target)) ((EntityLiving) e.entityLiving).setAttackTarget(null);
+    }
+
+    /** While hidden, the fight and everyone else cannot hurt each other. */
+    @SubscribeEvent(priority = EventPriority.HIGHEST) public void outsider(LivingAttackEvent e) {
+        Entity by = e.source.getEntity();
+        if (by != null && cloak(e.entity.worldObj) != null && inMatch(by) != inMatch(e.entity)) e.setCanceled(true);
+    }
+
     @SubscribeEvent public void place(BlockEvent.PlaceEvent e) {
+        if (inMatch(e.player) && cloak(e.world) != null) {
+            if (e instanceof BlockEvent.MultiPlaceEvent) for (BlockSnapshot s : ((BlockEvent.MultiPlaceEvent) e).getReplacedBlockSnapshots()) cloak(e.world).block(s.pos, s.getReplacedBlock());
+            else cloak(e.world).block(e.pos, e.blockSnapshot.getReplacedBlock());
+        }
         if (inMatch(e.player) && e.blockSnapshot.getReplacedBlock().getBlock().getMaterial() == net.minecraft.block.material.Material.air)
             SparMod.match.placed(e.pos, e.placedBlock.getBlock());
+    }
+
+    @SubscribeEvent public void login(PlayerEvent.PlayerLoggedInEvent e) {
+        if (e.player instanceof EntityPlayerMP && Arena.is(e.player.worldObj)) Arena.rescue((EntityPlayerMP) e.player);
     }
 
     @SubscribeEvent public void logout(PlayerEvent.PlayerLoggedOutEvent e) { if (SparMod.match != null && e.player == SparMod.match.host) SparMod.stop(); }

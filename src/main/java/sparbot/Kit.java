@@ -2,10 +2,12 @@ package sparbot;
 
 import net.minecraft.enchantment.Enchantment;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.network.play.server.S09PacketHeldItemChange;
 
 public enum Kit {
     MIRROR("the bot copies whatever you are holding and wearing"),
@@ -16,7 +18,8 @@ public enum Kit {
     BEDWARS("iron sword, wool, golden apples"),
     SUMO("no damage, knock the other one out of the ring"),
     BOXING("no damage, first to 100 hits"),
-    COMBO("very short hit delay, long combos");
+    COMBO("very short hit delay, long combos"),
+    CUSTOM("your own kit");
 
     public final String info;
     Kit(String info) { this.info = info; }
@@ -58,10 +61,14 @@ public enum Kit {
                 armor(p, Items.diamond_helmet, Items.diamond_chestplate, Items.diamond_leggings, Items.diamond_boots, 4);
                 items(p, sharp(Items.diamond_sword, 1), new ItemStack(Items.golden_apple, 16));
                 break;
+            case CUSTOM:
+                CustomKit.give(p.inventory);
+                break;
             default:
         }
         p.inventory.currentItem = 0;
         p.inventoryContainer.detectAndSendChanges();
+        if (p instanceof EntityPlayerMP) ((EntityPlayerMP) p).playerNetServerHandler.sendPacket(new S09PacketHeldItemChange(0));
     }
 
     private static void items(EntityPlayer p, ItemStack... stacks) {
