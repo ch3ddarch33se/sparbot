@@ -24,6 +24,10 @@ class Brain {
         Tactic(String text) { this.text = text; }
     }
 
+    /** Things to do to you with items, on top of the tactic. */
+    enum Trick { NOTHING, HARM, THROW, PEARL, LAVA, FIRE, WEB, TNT, BED, CACTUS, MOB, COVER }
+    private static final int TRICKS = Trick.values().length;
+
     static final int CLOSE = 0, MID = 1, FAR = 2, DISTANT = 3; // distance
     static final int OTHER = 0, BOW = 1, DRAWING = 2;          // what the other one holds
     static final int LOWER = 0, LEVEL = 1, HIGHER = 2;         // where the other one stands
@@ -34,6 +38,7 @@ class Brain {
     static final class Memory {
         final float[][] w = new float[FEATURES][N];
         final double[] total = new double[N + 1], rounds = new double[N + 1]; // for each plan, the last one being no plan
+        final double[] trickTotal = new double[TRICKS], trickTries = new double[TRICKS];
         int told = Tactic.RUSH.ordinal();
         double sides; // above 0: going around the left has worked better
     }
@@ -126,6 +131,35 @@ class Brain {
         plan = -1;
     }
 
+    // ---- tricks with items ----
+
+    /** The starting guesses, from bots fighting each other: these cost about as much as they gain, except pearls, potions and lava. */
+    //                                     NOTHING HARM  THROW PEARL LAVA FIRE   WEB TNT    BED CACTUS MOB  COVER
+    private static final double[] HUNCH = {0,      0.15, 0,    0.15, 0.1, -0.05, 0,  -0.05, 0,  -0.1,  0.1, 0.05};
+    private int trick = -1;
+    private double trickReward;
+
+    /** How the last few seconds went for it, whatever did the damage: a hit, fire, lava, poison or a mob. */
+    void trickFeel(double r) { trickReward += r; }
+
+    /** Scores the last trick by what followed, then picks the next, or nothing if just fighting has done better. */
+    Trick trick(boolean[] can, double items, double sharp, Random rand) {
+        Memory m = memory;
+        if (trick >= 0) {
+            m.trickTotal[trick] = m.trickTotal[trick] * 0.95 + Math.max(-1, Math.min(1, trickReward));
+            m.trickTries[trick] = m.trickTries[trick] * 0.95 + 1;
+        }
+        trickReward = 0;
+        trick = 0;
+        if (rand.nextDouble() > items) return Trick.NOTHING; // did not think of it
+        double top = -99;
+        for (int i = 0; i < TRICKS; i++) if (can[i]) {
+            double v = (HUNCH[i] + m.trickTotal[i]) / (1 + m.trickTries[i]) + rand.nextGaussian() * (0.35 - 0.1 * sharp) / Math.sqrt(1 + m.trickTries[i]);
+            if (v > top) { top = v; trick = i; }
+        }
+        return Trick.values()[trick];
+    }
+
     /** Scores the last choice, then makes a new one. Better players learn faster and gamble less. */
     Tactic next(Scene s, double sharp, Random rand) {
         if (scene != null) learn(LATER * value(s, best(s)), sharp);
@@ -162,7 +196,7 @@ class Brain {
         scene = null;
     }
 
-    void newRound() { scene = null; reward = given = taken = 0; plan = -1; }
+    void newRound() { scene = null; reward = given = taken = trickReward = 0; plan = trick = -1; }
 
     /** What it has found works best against you, when that changes. Otherwise null. */
     String lesson() {
@@ -185,6 +219,7 @@ class Brain {
         t.setIntArray("Learned", all);
         t.setDouble("Sides", b.sides);
         for (int i = 0; i <= N; i++) { t.setDouble("Total" + i, b.total[i]); t.setDouble("Rounds" + i, b.rounds[i]); }
+        for (int i = 0; i < TRICKS; i++) { t.setDouble("Trick" + i, b.trickTotal[i]); t.setDouble("Tries" + i, b.trickTries[i]); }
         try { CompressedStreamTools.safeWrite(t, file()); }
         catch (Exception e) { FMLLog.warning("SparBot could not save what it learned: %s", e); }
     }
@@ -199,6 +234,7 @@ class Brain {
             for (int i = 0; i < all.length; i++) b.w[i / N][i % N] = Float.intBitsToFloat(all[i]);
             b.sides = t.getDouble("Sides");
             for (int i = 0; i <= N; i++) { b.total[i] = t.getDouble("Total" + i); b.rounds[i] = t.getDouble("Rounds" + i); }
+            for (int i = 0; i < TRICKS; i++) { b.trickTotal[i] = t.getDouble("Trick" + i); b.trickTries[i] = t.getDouble("Tries" + i); }
         } catch (Exception e) { FMLLog.warning("SparBot could not read what it learned: %s", e); }
     }
 
@@ -207,6 +243,8 @@ class Brain {
             for (float[] f : b.w) java.util.Arrays.fill(f, 0);
             java.util.Arrays.fill(b.total, 0);
             java.util.Arrays.fill(b.rounds, 0);
+            java.util.Arrays.fill(b.trickTotal, 0);
+            java.util.Arrays.fill(b.trickTries, 0);
             b.told = Tactic.RUSH.ordinal();
             b.sides = 0;
         }

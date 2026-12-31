@@ -7,7 +7,7 @@ A PvP sparring partner for Minecraft 1.8.9. It moves, combos, takes knockback, u
 ## Install
 
 1. Install Forge for Minecraft 1.8.9 (built against 11.15.1.2318).
-2. Download `sparbot-1.1.0.jar` from [Releases](https://github.com/ch3ddarch33se/sparbot/releases) and put it in your `mods` folder.
+2. Download `sparbot-1.2.0.jar` from [Releases](https://github.com/ch3ddarch33se/sparbot/releases) and put it in your `mods` folder.
 
 Forge is the only requirement. The mod does not change any game code, so it should get along with other mods.
 
@@ -33,17 +33,38 @@ Measured with bots at level 60 against opponents that always do the same thing, 
 
 | Opponent | Rounds won, learning | Rounds won, not learning |
 | --- | --- | --- |
-| Waits behind a wall, rounds 11 to 20 | 55 of 61 | 21 of 79 |
-| Shoots its bow all the time, after round 40 | 203 of 269 | 114 of 202 |
-| Rushes, on ground with ledges, after round 40 | 130 of 191 | 150 of 316 |
+| Waits behind a wall, rounds 11 to 20 | 103 of 111 | 26 of 160 |
+| Shoots its bow all the time, after round 40 | 356 of 479 | 208 of 333 |
+| Rushes, on ground with ledges, after round 40 | 268 of 396 | 332 of 684 |
 
 It learns the wall within about 10 rounds. The other two take longer. Real players change what they do, so expect it to be less clear against you.
+
+### It plays any kit
+
+Give it any items and it uses the ones that do something in a fight. It has to do it like you: item in its hotbar, crosshair on the block, normal reach, and a pause to refill from its inventory. Before "Fight!" it puts on its best armor and sorts its hotbar.
+
+| Items | What it does |
+| --- | --- |
+| Swords, tools, armor | fights with whatever hits hardest, digs with the right tool, puts on spares when something breaks |
+| Potions | takes good ones when they help, throws bad ones at you, never drinks bad ones |
+| Food, golden apples, cake, milk | eats when hurt or hungry, clears poison and other bad effects |
+| Bow, rod, snowballs, eggs, pearls | shoots, knocks you back, closes long gaps, saves itself from the void with a pearl |
+| Lava, flint and steel, fire charges, cobwebs, cactus | puts them under or next to you when it has a free moment |
+| TNT | lights it by hand, or with a lever, button, redstone torch or redstone block, then backs off |
+| Water bucket | puts out fire, breaks falls, takes the water back |
+| Blocks, slabs, fences, doors, ladders, vines | bridges, climbs, takes cover |
+| Beds | blows them up in the Nether and the End, where they explode |
+| Hostile mob eggs | spawns them on you |
+
+It learns which of these tricks work on you, like the rest, so it stops doing the ones that don't. Things that do nothing by themselves in a fight are left alone: flowers, dyes, ingots, books, music discs, rails, peaceful mob eggs, and also armor stands, boats, minecarts and fireworks. It does not craft, enchant, or build machines or withers.
+
+Tested with every item in the game, each colour and kind. With pearls and splash potions, a level 60 bot using tricks beat the same bot without them 440 rounds to 228. With lava, flint and steel and cobwebs it was 295 to 275.
 
 ### Endless arena
 
 **On:** you fight in an endless flat world with nothing in the way, always at noon, with no mobs or weather. It is a separate world, so nothing you built is touched, and stopping puts you back where you were. It is cleaned after every round and never saved.
 
-**Off:** you fight where you stand, in whatever terrain is there.
+**Off:** you fight where you stand, in whatever terrain is there. If there is no open ground to start on, like in water or on a cliff, that fight moves to the endless arena and tells you so.
 
 ### Hide fight
 
@@ -114,6 +135,8 @@ All of it adds up: a level 100 bot with 100 ms ping reacts after about 200 ms. W
 | custom | your own: click **Edit custom kit** and pick from every item, or copy your inventory. Click an item with an enchanted book to enchant it, and scroll over a stack to change its size |
 
 Nobody dies in a match: the round resets and blocks placed during it are removed. Blocks you break are not put back.
+
+If the kit has lava, water, fire, TNT, beds, falling blocks or mob eggs, the ground near the fighters is remembered and put back after every round, and mobs and drops from the fight are removed. Explosions leave chests and other blocks with something inside alone.
 
 ## Servers
 

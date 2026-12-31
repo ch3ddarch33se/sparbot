@@ -12,7 +12,7 @@ import net.minecraftforge.fml.common.event.FMLServerStoppingEvent;
  * Everything here runs inside your own singleplayer or LAN world. When you join someone else's server that
  * world does not exist, so there is no bot, no command and nothing for the mod to do.
  */
-@Mod(modid = "sparbot", name = "SparBot", version = "1.1.0", clientSideOnly = true,
+@Mod(modid = "sparbot", name = "SparBot", version = "1.2.0", clientSideOnly = true,
      acceptedMinecraftVersions = "[1.8.9]", acceptableRemoteVersions = "*")
 public class SparMod {
     static volatile Match match;
@@ -50,7 +50,13 @@ public class SparMod {
             old.end(!stay);
         }
         if (Settings.arena && home == null) home = Arena.enter(player);
-        match = new Match(player, Settings.kit, Settings.mode, home);
+        net.minecraft.util.Vec3[] spots = Match.spots(player, Settings.kit, Settings.mode);
+        if (spots == null && home == null) { // in water, in a forest, on a cliff
+            player.addChatMessage(new net.minecraft.util.ChatComponentText(net.minecraft.util.EnumChatFormatting.YELLOW + "There is no open ground here to start on, so this fight is in the endless arena."));
+            home = Arena.enter(player);
+            spots = Match.spots(player, Settings.kit, Settings.mode);
+        }
+        match = new Match(player, Settings.kit, Settings.mode, home, spots);
     }
 
     static boolean stop() {

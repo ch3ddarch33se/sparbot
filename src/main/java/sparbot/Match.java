@@ -1,6 +1,7 @@
 package sparbot;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,11 +46,13 @@ class Match {
     private final float yaw;
     private final Map<BlockPos, Block> placed = new LinkedHashMap<BlockPos, Block>();
     private final Map<BlockPos, IBlockState> dug = new LinkedHashMap<BlockPos, IBlockState>();
+    Undo undo; // the ground before the fight, when a kit can wreck it
+    final Map<Entity, EntityPlayerMP> made = new HashMap<Entity, EntityPlayerMP>(); // mobs, drops and lit TNT from the fight, and whose they are
     private int countdown, oneHits, twoHits;
     private boolean fighting;
-    private int won; // 2v2: 1 when your side has won, -1 when the other has. Handled at the end of the tick
+    private int won; // 1 when your side has won, -1 when the other has. The round ends on the next tick
 
-    Match(EntityPlayerMP host, Kit kit, Settings.Mode mode, Arena.Home home) {
+    Match(EntityPlayerMP host, Kit kit, Settings.Mode mode, Arena.Home home, Vec3[] spots) {
         this.host = host;
         this.kit = kit;
         this.watch = mode == Settings.Mode.WATCH;
@@ -59,14 +62,13 @@ class Match {
         for (int i = 0; i < 40; i++) gear[i] = ItemStack.copyItemStack(host.inventory.getStackInSlot(i));
         Coach.clear();
 
-        Vec3 at = new Vec3(host.posX, host.posY, host.posZ);
-        double sx = -Math.sin(Math.toRadians(host.rotationYaw)), sz = Math.cos(Math.toRadians(host.rotationYaw));
-        int apart = kit == Kit.SUMO ? 6 : 8;
-        if (watch) { // left and right of the spot in front of you
-            yaw = host.rotationYaw - 90;
-            Vec3 middle = at.addVector(sx * 9, 0, sz * 9);
-            oneSpot = findSpot(middle, -sz, sx, apart / 2, at);
-            twoSpot = findSpot(middle, sz, -sx, apart / 2, at);
+        oneSpot = spots[0];
+        twoSpot = spots[1];
+        mateSpot = spots[2];
+        otherSpot = spots[3];
+        // you face the enemy, and the bots face each other
+        yaw = (float) Math.toDegrees(Math.atan2(-(twoSpot.xCoord - oneSpot.xCoord), twoSpot.zCoord - oneSpot.zCoord));
+        if (watch) {
             SparBot red = new SparBot(host, Settings.RED, "Red");
             two = new SparBot(host, Settings.BLUE, "Blue");
             red.target = two;
@@ -75,9 +77,6 @@ class Match {
             mate = other = null;
             host.setGameType(WorldSettings.GameType.SPECTATOR);
         } else {
-            yaw = host.rotationYaw;
-            oneSpot = at;
-            twoSpot = findSpot(at, sx, sz, apart, at);
             one = host;
             two = new SparBot(host, Settings.BOT, "SparBot");
             boolean duo = mode == Settings.Mode.DUO;
@@ -89,8 +88,6 @@ class Match {
             fighters.add(p);
             if (p instanceof SparBot) ((SparBot) p).match = this;
         }
-        mateSpot = findSpot(oneSpot, sz, -sx, 3, oneSpot);
-        otherSpot = findSpot(twoSpot, sz, -sx, 3, twoSpot);
         cloak = Settings.hide && home == null ? new Cloak(this) : null;
         reset();
         for (EntityPlayerMP p : fighters) if (p instanceof SparBot) {
@@ -100,17 +97,45 @@ class Match {
         say(EnumChatFormatting.GREEN + (watch ? "Red against Blue" : mate != null ? "You and Teammate against SparBot and SparBot2" : "Sparring") + ", " + kit.name().toLowerCase() + ": " + kit.info + ". /spar stop to end.");
     }
 
-    /** Looks for open floor in one direction, as far out as it can up to the distance given. */
-    private Vec3 findSpot(Vec3 from, double sx, double sz, int far, Vec3 otherwise) {
-        for (int d = far; d >= 1; d--)
-            for (int up : new int[]{0, 1, -1, 2, -2, 3, -3, -4, -5, -6}) {
-                BlockPos p = new BlockPos(from.xCoord + sx * d, from.yCoord + 0.01 + up, from.zCoord + sz * d);
-                if (solid(p.down()) && !solid(p) && !solid(p.up())) return new Vec3(p.getX() + 0.5, p.getY(), p.getZ() + 0.5);
-            }
-        return otherwise;
+    /** Looks for open floor that can be walked to, straight ahead first, then more and more to the side. */
+    private static Vec3 findSpot(World w, Vec3 from, double sx, double sz, int far, int least) {
+        for (int d = far; d >= least; d--) for (int turn : new int[]{0, 20, -20, 40, -40, 60, -60, 80, -80}) {
+            double c = Math.cos(Math.toRadians(turn)), s = Math.sin(Math.toRadians(turn)), dx = sx * c - sz * s, dz = sx * s + sz * c;
+            int y = floor(w, from.xCoord, MathHelper.floor_double(from.yCoord + 0.01), from.zCoord);
+            for (int i = 1; i <= d && y > 0; i++) y = floor(w, from.xCoord + dx * i, y, from.zCoord + dz * i);
+            if (y > 0) return new Vec3(MathHelper.floor_double(from.xCoord + dx * d) + 0.5, y, MathHelper.floor_double(from.zCoord + dz * d) + 0.5);
+        }
+        return null;
     }
 
-    private boolean solid(BlockPos p) { return world.getBlockState(p).getBlock().getMaterial().blocksMovement(); }
+    /** Where you would stand here, coming from this height: one step up, or up to three down. 0 if you can't. */
+    private static int floor(World w, double x, int y, double z) {
+        for (int up : new int[]{0, 1, -1, -2, -3}) {
+            BlockPos p = new BlockPos(x, y + up, z);
+            if (solid(w, p.down()) && open(w, p) && open(w, p.up())) return p.getY();
+        }
+        return 0;
+    }
+
+    private static boolean open(World w, BlockPos p) { return !solid(w, p) && !w.getBlockState(p).getBlock().getMaterial().isLiquid(); }
+
+    /** Start spots for everyone: yours or Red's, the enemy's, and the two that join in a 2v2. Null if there is no room. */
+    static Vec3[] spots(EntityPlayerMP host, Kit kit, Settings.Mode mode) {
+        World w = host.worldObj;
+        Vec3 at = new Vec3(host.posX, host.posY, host.posZ), one = at, two;
+        double sx = -Math.sin(Math.toRadians(host.rotationYaw)), sz = Math.cos(Math.toRadians(host.rotationYaw));
+        if (mode == Settings.Mode.WATCH) { // left and right of the spot in front of you
+            Vec3 middle = findSpot(w, at, sx, sz, 9, 2);
+            if (middle == null) return null;
+            one = findSpot(w, middle, -sz, sx, kit == Kit.SUMO ? 3 : 4, 2);
+            two = findSpot(w, middle, sz, -sx, kit == Kit.SUMO ? 3 : 4, 2);
+        } else two = floor(w, at.xCoord, MathHelper.floor_double(at.yCoord + 0.01), at.zCoord) > 0 ? findSpot(w, at, sx, sz, kit == Kit.SUMO ? 6 : 8, 4) : null;
+        if (one == null || two == null) return null;
+        Vec3 mate = findSpot(w, one, sz, -sx, 3, 1), other = findSpot(w, two, sz, -sx, 3, 1);
+        return new Vec3[]{one, two, mate == null ? one : mate, other == null ? two : other};
+    }
+
+    private static boolean solid(World world, BlockPos p) { return world.getBlockState(p).getBlock().getMaterial().blocksMovement(); }
 
     private static void place(EntityPlayerMP p, Vec3 v, float yaw) {
         p.setLocationAndAngles(v.xCoord, v.yCoord, v.zCoord, yaw, 0);
@@ -125,6 +150,9 @@ class Match {
         for (Map.Entry<BlockPos, IBlockState> e : dug.entrySet())
             if (world.getBlockState(e.getKey()).getBlock().isReplaceable(world, e.getKey())) world.setBlockState(e.getKey(), e.getValue(), 2);
         dug.clear();
+        for (Entity e : made.keySet()) if (!(e instanceof EntityPlayer)) e.setDead();
+        made.clear();
+        if (undo != null) undo.restore();
     }
 
     private void reset() {
@@ -162,8 +190,10 @@ class Match {
             p.motionX = p.motionY = p.motionZ = 0;
             if (p instanceof SparBot) { ((SparBot) p).setActive(false); ((SparBot) p).resetState(); }
         }
-        place(one, oneSpot, watch ? yaw + 180 : yaw);
-        place(two, twoSpot, watch ? yaw : yaw + 180);
+        if (undo == null && home == null) for (EntityPlayerMP p : fighters) for (int i = 0; i < 36 && undo == null; i++)
+            if (Gear.messy(p.inventory.getStackInSlot(i), world)) undo = new Undo(world);
+        place(one, oneSpot, yaw);
+        place(two, twoSpot, yaw + 180);
         if (mate != null) { place(mate, mateSpot, yaw); place(other, otherSpot, yaw + 180); }
         for (EntityPlayerMP p : back) world.spawnEntityInWorld(p);
         back.clear();
@@ -176,6 +206,7 @@ class Match {
         if (won != 0) { boolean us = won > 0; won = 0; finish(us); return; }
         Lag.set(host, watch ? 0 : Settings.playerPing);
         if (cloak != null) cloak.tick();
+        if (undo != null && host.ticksExisted % 5 == 0) for (EntityPlayerMP p : fighters) undo.near(p);
         if (countdown > 0) {
             if (!watch && Math.hypot(host.posX - oneSpot.xCoord, host.posZ - oneSpot.zCoord) > 0.5) place(host, oneSpot, host.rotationYaw);
             if (countdown % 20 == 0) say(EnumChatFormatting.YELLOW + "" + countdown / 20);
@@ -198,8 +229,8 @@ class Match {
 
     /** Someone died, or fell out. In a 2v2 their side plays on while the other one stands. */
     void down(EntityPlayerMP p) {
-        if (mate == null) { finish(team(p) == 1); return; }
         if (!fighting || out.contains(p) || won != 0) return;
+        if (mate == null) { won = team(p) == 1 ? 1 : -1; return; } // not right now: an explosion may still be breaking blocks
         out.add(p);
         boolean anyone = false;
         for (EntityPlayerMP f : fighters) anyone |= team(f) == team(p) && !out.contains(f);
@@ -229,10 +260,18 @@ class Match {
         return Math.hypot(p.posX - cx, p.posZ - cz) > RING || p.posY < Math.min(oneSpot.yCoord, twoSpot.yCoord) - 2;
     }
 
-    boolean fighting() { return fighting; }
+    boolean fighting() { return fighting && won == 0; }
     /** From the end of a round until "Fight!", you can only look around and sort your inventory. */
     boolean frozen() { return !fighting && !watch; }
     boolean has(Object e) { return e != null && (e == one || e == two || e == mate || e == other); }
+
+    /** Damage of any kind, so the bots can tell which tricks are worth it. */
+    void sore(EntityPlayerMP victim, float amount) {
+        for (EntityPlayerMP p : fighters) if (p instanceof SparBot) {
+            if (p == victim) ((SparBot) p).brain.trickFeel(-amount / 10);
+            else if (enemies(p, victim)) ((SparBot) p).brain.trickFeel(amount / 10);
+        }
+    }
 
     void hit(EntityPlayer victim) {
         boolean byOne = team(victim) == 1;

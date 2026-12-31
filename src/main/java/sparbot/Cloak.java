@@ -73,6 +73,7 @@ class Cloak {
     }
 
     void forget(EntityLiving mob) {
+        if (match.made.containsKey(mob)) return; // spawned in the fight, so part of it
         if (match.has(mob.getAttackTarget())) mob.setAttackTarget(null);
         if (match.has(mob.getAITarget())) mob.setRevengeTarget(null);
     }
@@ -87,12 +88,12 @@ class Cloak {
     void joined(Entity e) {
         if (e.worldObj != match.world) return;
         BlockPos at = new BlockPos(e);
-        boolean ours = e instanceof EntityArrow ? match.has(((EntityArrow) e).shootingEntity)
+        boolean ours = match.made.containsKey(e) || (e instanceof EntityArrow ? match.has(((EntityArrow) e).shootingEntity)
             : e instanceof EntityThrowable ? match.has(((EntityThrowable) e).getThrower())
             : e instanceof EntityFishHook ? match.has(((EntityFishHook) e).angler)
             : e instanceof EntityTNTPrimed ? match.has(((EntityTNTPrimed) e).getTntPlacedBy()) || blocks.containsKey(at)
             : e instanceof EntityItem ? match.host.getName().equals(((EntityItem) e).getThrower()) || blocks.containsKey(at)
-            : e instanceof EntityFallingBlock && blocks.containsKey(at);
+            : e instanceof EntityFallingBlock && blocks.containsKey(at));
         if (!ours) return;
         ids.add(e.getEntityId());
         things.add(e);
@@ -103,9 +104,12 @@ class Cloak {
 
     /** Water, lava and fire spreading from something the fight put there. They only ever replace air or small plants. */
     void spread(BlockPos pos, IBlockState now) {
-        if (blocks.containsKey(pos) || !runs(now)) return;
+        IBlockState was = match.undo == null ? null : match.undo.before(pos);
+        if (was == null) was = Blocks.air.getDefaultState();
+        boolean burnt = now.getBlock() == Blocks.air && was.getBlock().getMaterial() != Material.air;
+        if (blocks.containsKey(pos) || !runs(now) && !burnt) return;
         for (EnumFacing f : EnumFacing.values())
-            if (blocks.containsKey(pos.offset(f)) && runs(match.world.getBlockState(pos.offset(f)))) { block(pos, Blocks.air.getDefaultState()); return; }
+            if (blocks.containsKey(pos.offset(f)) && runs(match.world.getBlockState(pos.offset(f)))) { block(pos, was); return; }
     }
 
     private static boolean runs(IBlockState s) { return s.getBlock().getMaterial().isLiquid() || s.getBlock().getMaterial() == Material.fire; }
@@ -157,7 +161,7 @@ class Cloak {
     }
 
     private static boolean aboutEntity(Object p) {
-        return p instanceof S0CPacketSpawnPlayer || p instanceof S0EPacketSpawnObject || p instanceof S14PacketEntity || p instanceof S18PacketEntityTeleport
+        return p instanceof S0CPacketSpawnPlayer || p instanceof S11PacketSpawnExperienceOrb || p instanceof S0EPacketSpawnObject || p instanceof S14PacketEntity || p instanceof S18PacketEntityTeleport
             || p instanceof S19PacketEntityHeadLook || p instanceof S19PacketEntityStatus || p instanceof S12PacketEntityVelocity || p instanceof S1CPacketEntityMetadata
             || p instanceof S04PacketEntityEquipment || p instanceof S0BPacketAnimation || p instanceof S1BPacketEntityAttach || p instanceof S1DPacketEntityEffect
             || p instanceof S1EPacketRemoveEntityEffect || p instanceof S20PacketEntityProperties || p instanceof S25PacketBlockBreakAnim || p instanceof S0DPacketCollectItem;

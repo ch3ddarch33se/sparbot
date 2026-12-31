@@ -2,9 +2,7 @@ package sparbot;
 
 import com.mojang.authlib.GameProfile;
 import java.util.ArrayDeque;
-import java.util.List;
 import java.util.UUID;
-import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -14,8 +12,6 @@ import net.minecraft.network.play.server.S25PacketBlockBreakAnim;
 import net.minecraft.pathfinding.PathEntity;
 import net.minecraft.pathfinding.PathFinder;
 import net.minecraft.pathfinding.PathPoint;
-import net.minecraft.potion.Potion;
-import net.minecraft.potion.PotionEffect;
 import net.minecraft.server.management.ItemInWorldManager;
 import net.minecraft.util.*;
 import net.minecraft.world.ChunkCache;
@@ -43,11 +39,16 @@ public class SparBot extends EntityPlayerMP {
     private final ArrayDeque<double[]> knocks = new ArrayDeque<double[]>();
     private double[] own; // its own speed: only knockback that reached it may change this, as for a real client
     private double clicks, errYaw, errPitch;
-    private int strafeDir = 1, strafeTicks, wtapTicks, blockTicks, rodTicks, rodCooldown, bowTicks, bowCooldown, potCooldown, placeCooldown, busyTicks, bridgeTicks;
+    private int strafeDir = 1, strafeTicks, wtapTicks, blockTicks, rodTicks, rodCooldown, bowTicks, bowCooldown, busyTicks, bridgeTicks;
     private EnumFacing bridgeWay = EnumFacing.NORTH;
+    int placeCooldown;
+    private int lastHit = -99, lastFelt = -99;
+    private boolean usingSeen;
+    private final ArrayDeque<Boolean> usings = new ArrayDeque<Boolean>();
     private int heldTicks;
     private final ArrayDeque<Float> healthSeen = new ArrayDeque<Float>();
-    private boolean eating, freshSprint = true, jumpReset;
+    final Hands hands = new Hands(this);
+    private boolean freshSprint = true, jumpReset;
 
     final Brain brain;
     Brain.Tactic tactic = Brain.Tactic.RUSH;
@@ -106,7 +107,7 @@ public class SparBot extends EntityPlayerMP {
         knocks.clear();
         own = null;
         clicks = tired = 0;
-        wtapTicks = blockTicks = rodTicks = bowTicks = potCooldown = busyTicks = bridgeTicks = 0;
+        wtapTicks = blockTicks = rodTicks = bowTicks = placeCooldown = busyTicks = bridgeTicks = 0;
         rodCooldown = 20; bowCooldown = 20;
         free();
         foes.clear();
@@ -116,7 +117,8 @@ public class SparBot extends EntityPlayerMP {
         tactic = Brain.Tactic.RUSH;
         tacticTicks = roundTicks = 0;
         brain.newRound();
-        eating = jumpReset = false;
+        jumpReset = false;
+        hands.reset();
         freshSprint = true;
         motionX = motionY = motionZ = 0;
         fallDistance = 0;
@@ -133,6 +135,8 @@ public class SparBot extends EntityPlayerMP {
             motionX = k[1] + (add ? motionX : 0); motionY = k[2] + (add ? motionY : 0); motionZ = k[3] + (add ? motionZ : 0);
             jumpReset = onGround && chance(skill.jumpReset);
         }
+        while (!clickTimes.isEmpty() && clickTimes.getFirst() <= ticksExisted - 20) clickTimes.removeFirst();
+        cps = clickTimes.size();
         moveForward = moveStrafing = 0;
         isJumping = false;
         setSneaking(false);
@@ -179,15 +183,17 @@ public class SparBot extends EntityPlayerMP {
 
         if (rodCooldown > 0) rodCooldown--;
         if (bowCooldown > 0) bowCooldown--;
-        if (potCooldown > 0) potCooldown--;
         if (placeCooldown > 0) placeCooldown--;
 
         roundTicks++;
         if (turning > 0) { turning--; aim(at.xCoord, at.yCoord + 1.4, at.zCoord, true); return; }
         if (busyTicks > 0) { busyTicks--; setSprinting(false); return; } // inventory open: it can't move or hit
-        if (heal(at, dist)) return;
+        if (hands.emergency(at)) return;
+        if (hands.busy()) { if (hands.play(at, dx, dz, dist, sees)) return; }
+        else if (hands.care(at, dist)) return;
         decide(at, dx, dz, dist, sees);
         if (shoot(at, dist, sees)) return;
+        if (!hands.busy() && hands.play(at, dx, dz, dist, sees)) return;
 
         if (bridge(dx, dz, dist)) return;
         if (tactic == Brain.Tactic.FLANK && goAround(at)) return;
@@ -214,7 +220,7 @@ public class SparBot extends EntityPlayerMP {
     }
 
     /** Ticks between you doing something and it reacting: its reaction time, its ping, and one frame to be drawn. */
-    private int delay() { return (int) Math.round((skill.reaction + settings.ping + 1000.0 / settings.fps) / 50); }
+    int delay() { return (int) Math.round((skill.reaction + settings.ping + 1000.0 / settings.fps) / 50); }
 
     /** Updates its screen. Under 20 FPS it misses ticks: you jump from place to place and its aim only moves on a new frame. */
     private void look() {
@@ -235,6 +241,9 @@ public class SparBot extends EntityPlayerMP {
         ItemStack inHand = target.getHeldItem();
         foes.addLast(inHand == null || !(inHand.getItem() instanceof ItemBow) ? Brain.OTHER : target.isUsingItem() ? Brain.DRAWING : Brain.BOW);
         while (foes.size() > delay() + 1) foes.removeFirst();
+        usings.addLast(target.isUsingItem() && inHand != null && !(inHand.getItem() instanceof ItemSword));
+        while (usings.size() > delay() + 1) usings.removeFirst();
+        usingSeen = usings.getFirst();
         hitboxes.addLast(frame);
         while (hitboxes.size() > lag() + 1) hitboxes.removeFirst();
     }
@@ -247,14 +256,14 @@ public class SparBot extends EntityPlayerMP {
     }
 
     /** Switches to a slot. False until it has been in hand for a moment, as nobody switches and uses in the same instant. */
-    private boolean hold(int slot) {
+    boolean hold(int slot) {
         if (inventory.currentItem != slot) { inventory.currentItem = slot; heldTicks = 0; }
         return heldTicks >= skill.swap;
     }
 
     // ---- movement ----
 
-    private void move(double dist, double dx, double dz) {
+    void move(double dist, double dx, double dz) {
         double forward = 1, strafe = 0;
         if (wtapTicks > 0) {
             wtapTicks--;
@@ -308,6 +317,19 @@ public class SparBot extends EntityPlayerMP {
             if (!ground(posX + Math.cos(yaw) * strafe * 1.3, posZ + Math.sin(yaw) * strafe * 1.3)) strafe = 0;
         }
 
+        // lava, fire, cactus and cobwebs: stops short and goes around, still facing you
+        if (onGround && !hands.danger(posX, posZ)) {
+            double yaw = Math.toRadians(rotationYaw), fx = -Math.sin(yaw), fz = Math.cos(yaw), sx = Math.cos(yaw), sz = Math.sin(yaw);
+            if (forward != 0 && (hands.danger(posX + fx * forward * 0.7, posZ + fz * forward * 0.7) || forward > 0 && hands.danger(posX + fx * 1.3, posZ + fz * 1.3))) {
+                forward = 0;
+                isJumping = false;
+                if (strafeDir == 0) strafeDir = 1;
+                strafe = strafeDir;
+                strafeTicks = Math.max(strafeTicks, 4);
+            }
+            if (strafe != 0 && (hands.danger(posX + sx * strafe * 0.8, posZ + sz * strafe * 0.8) || !ground(posX + sx * strafe * 1.3, posZ + sz * strafe * 1.3))) { strafe = 0; strafeDir = -strafeDir; }
+        }
+
         boolean slow = isUsingItem();
         setSprinting(forward > 0 && !slow && !isCollidedHorizontally && getFoodStats().getFoodLevel() > 6);
         double k = slow ? 0.2 : 1;
@@ -351,7 +373,7 @@ public class SparBot extends EntityPlayerMP {
             boolean ok = true;
             switch (t) {
                 case RUSH: case DODGE: ok = !sealed || !(armed && sees); break; // no way out: all it can do is shoot back
-                case HOLD: ok = !trapped && up < 1.2; break; // never waits in a pit below you
+                case HOLD: ok = !trapped && (up < 1.2 || ticksExisted - lastFelt < 100); break; // does not keep waiting in a pit below you
                 case ROD: ok = sees && rodCooldown == 0 && dist > 3 && dist < 10 && find(ItemFishingRod.class) >= 0; break;
                 case BOW: ok = armed && sees && bowCooldown == 0 && (dist > 3 || trapped); break;
                 case FLANK: ok = wall && !trapped; break;
@@ -374,6 +396,7 @@ public class SparBot extends EntityPlayerMP {
 
     /** It hit or got hit. */
     void feel(double r) {
+        lastFelt = ticksExisted;
         brain.feel(r);
         if (tactic == Brain.Tactic.FLANK) brain.memory.sides = MathHelper.clamp_double(brain.memory.sides + flankSide * Math.signum(r) * 0.2, -0.8, 0.8);
     }
@@ -424,7 +447,52 @@ public class SparBot extends EntityPlayerMP {
         return follow(flank);
     }
 
-    private boolean ground(double x, double z) {
+    // ---- for its hands ----
+
+    Skill skill() { return skill; }
+    float healthSeen() { return healthSeen.isEmpty() ? getHealth() : healthSeen.getFirst(); }
+    Vec3 speedSeen() { return speeds.getFirst(); }
+    boolean drawing() { return foes.getFirst() == Brain.DRAWING; }
+    boolean stuck() { return trapped; }
+    /** A moment when its hands are free: it just knocked you back, or you are eating, drawing, stuck or standing still. */
+    boolean opening(double dist) {
+        Vec3 v = speeds.getFirst();
+        return ticksExisted - lastHit < 5 || usingSeen || dist > 3.3 && speeds.size() > delay() && Math.hypot(v.xCoord, v.zCoord) < 0.05;
+    }
+    /** Not in the middle of a shot, a cast or a block. */
+    boolean idle() { return bowTicks == 0 && rodTicks == 0 && digging == null && bridgeTicks == 0; }
+    /** Its pearl landed: it is there now, for the usual 2.5 hearts. */
+    void pearl(double x, double y, double z) {
+        setPosition(x, y, z);
+        own = null;
+        motionX = motionY = motionZ = 0;
+        fallDistance = 0;
+        free();
+        attackEntityFrom(DamageSource.fall, 5);
+    }
+    /** Its inventory is open for a moment. */
+    void busy() { busyTicks = skill.reaction * 3 / 50; }
+    boolean gap(Vec3 at) {
+        double dx = at.xCoord - posX, dz = at.zCoord - posZ, len = Math.max(0.01, Math.hypot(dx, dz));
+        return onGround && !ground(posX + dx / len * 0.9, posZ + dz / len * 0.9);
+    }
+
+    /** Right-clicks a block with what is in this slot, by the game's own rules. */
+    boolean place(int slot, BlockPos on, EnumFacing side, MovingObjectPosition hit) {
+        ItemStack stack = getHeldItem();
+        Events.spawner = this;
+        boolean done;
+        try {
+            done = theItemInWorldManager.activateBlockOrUseItem(this, worldObj, stack, on, side, (float) (hit.hitVec.xCoord - on.getX()),
+                (float) (hit.hitVec.yCoord - on.getY()), (float) (hit.hitVec.zCoord - on.getZ()));
+        } finally { Events.spawner = null; }
+        placeCooldown = 4; // as fast as holding right-click
+        if (done) swingItem();
+        if (stack != null && stack.stackSize <= 0 && inventory.getStackInSlot(slot) == stack) inventory.setInventorySlotContents(slot, null);
+        return done;
+    }
+
+    boolean ground(double x, double z) {
         BlockPos p = new BlockPos(x, posY + 0.5, z);
         for (int i = 0; i < 5; i++)
             if (worldObj.getBlockState(p.down(i)).getBlock().getMaterial().blocksMovement()) return true;
@@ -436,7 +504,7 @@ public class SparBot extends EntityPlayerMP {
      * the block it stands on, only once its crosshair is really on that side.
      */
     private boolean bridge(double dx, double dz, double dist) {
-        int slot = blocks();
+        int slot = blocks(true);
         double len = Math.max(0.01, dist);
         boolean gap = onGround && !ground(posX + dx / len * 0.9, posZ + dz / len * 0.9);
         if (slot < 0 || dist <= 3 || (bridgeTicks == 0 && !gap)) { bridgeTicks = 0; return false; }
@@ -516,7 +584,7 @@ public class SparBot extends EntityPlayerMP {
             routeCheck = 10;
             boolean above = at.yCoord > posY + 1.2 && dist < 8 && (target.onGround || trapped); // still too low, even with the next block gone
             walled = above || wallAhead(dx / Math.max(0.01, dist), dz / Math.max(0.01, dist), dist);
-            boolean edge = !walled && blocks() < 0 && !ground(posX + dx / Math.max(0.01, dist) * 0.9, posZ + dz / Math.max(0.01, dist) * 0.9); // a drop between it and you
+            boolean edge = !walled && blocks(true) < 0 && !ground(posX + dx / Math.max(0.01, dist) * 0.9, posZ + dz / Math.max(0.01, dist) * 0.9); // a drop between it and you
             route = walled || edge ? path() : null;
             trapped = walled && route == null;
             walled |= edge && route != null;
@@ -527,8 +595,9 @@ public class SparBot extends EntityPlayerMP {
         setSprinting(false);
         if (route != null && tactic != Brain.Tactic.OVER) return follow(route);
         BlockPos feet = new BlockPos(posX, posY + 0.01, posZ);
-        int slot = blocks();
+        int slot = blocks(false);
         if (slot >= 0 && at.yCoord > posY + 0.5 && !solid(feet.up(2))) { pillar(slot); return true; }
+        if ((at.yCoord > posY + 0.5 || isOnLadder()) && hands.climb(feet)) return true;
         dig(feet, dx, dz);
         sealed = digWay == null;
         if (sealed) { // no way out: be hard to hit
@@ -581,7 +650,7 @@ public class SparBot extends EntityPlayerMP {
     }
 
     /** Looks where it goes, as you do. */
-    private void walk(double x, double z, boolean up) {
+    void walk(double x, double z, boolean up) {
         float yaw = (float) Math.toDegrees(Math.atan2(posX - x, z - posZ));
         turn(yaw, 10, false);
         if (Math.abs(MathHelper.wrapAngleTo180_float(yaw - rotationYaw)) > 30) return;
@@ -594,6 +663,7 @@ public class SparBot extends EntityPlayerMP {
         stopDigging();
         boolean ready = hold(slot);
         turn(rotationYaw, 88, false);
+        setSneaking(!onGround); // or it would open the chest or furnace it stands on
         if (!ready || rotationPitch < 75) return;
         if (onGround) { isJumping = placeCooldown == 0; return; }
         MovingObjectPosition hit = looking();
@@ -610,7 +680,7 @@ public class SparBot extends EntityPlayerMP {
         if (stack.stackSize <= 0) inventory.setInventorySlotContents(slot, null);
     }
 
-    private MovingObjectPosition looking() {
+    MovingObjectPosition looking() {
         Vec3 eye = eyes(), look = getVectorForRotation(rotationPitch, rotationYaw);
         MovingObjectPosition hit = worldObj.rayTraceBlocks(eye, eye.addVector(look.xCoord * 4.5, look.yCoord * 4.5, look.zCoord * 4.5), false, false, true);
         return hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK ? null : hit;
@@ -654,21 +724,23 @@ public class SparBot extends EntityPlayerMP {
 
     /** How much of the block one tick of digging takes, by the game's own rules. Unbreakable blocks give 0. */
     private float speed(BlockPos p, int slot) {
-        int now = inventory.currentItem;
-        inventory.currentItem = slot;
+        ItemStack now = getHeldItem();
+        inventory.mainInventory[inventory.currentItem] = inventory.mainInventory[slot];
         float f = worldObj.getBlockState(p).getBlock().getPlayerRelativeBlockHardness(this, worldObj, p);
-        inventory.currentItem = now;
+        inventory.mainInventory[inventory.currentItem] = now;
         return f;
     }
 
     private int tool(BlockPos p) {
         int best = inventory.currentItem;
-        for (int i = 0; i < 9; i++) if (speed(p, i) > speed(p, best)) best = i;
+        for (int i = 0; i < 36; i++) if (speed(p, i) > speed(p, best) * (i < 9 ? 1 : 1.5)) best = i;
         return best;
     }
 
     private void mine(BlockPos feet, BlockPos want) {
-        boolean ready = hold(tool(want));
+        int tool = tool(want);
+        if (tool > 8) { stopDigging(); hands.fetch(tool); return; }
+        boolean ready = hold(tool);
         aim(want.getX() + 0.5, want.getY() + 0.5, want.getZ() + 0.5, false);
         if (digWait > 0) { digWait--; return; }
         MovingObjectPosition hit = looking();
@@ -676,7 +748,19 @@ public class SparBot extends EntityPlayerMP {
         BlockPos p = hit.getBlockPos(); // it can only dig what its crosshair is on
         boolean useful = false;
         for (BlockPos b : inTheWay(feet, digWay)) useful |= b.equals(p);
-        if (!useful) return;
+        if (useful) chip(p, "digs steps to get out of the hole");
+    }
+
+    /** Cuts itself free. */
+    void cut(BlockPos web) {
+        boolean ready = hold(tool(web) > 8 ? weapon() : tool(web));
+        aim(web.getX() + 0.5, web.getY() + 0.5, web.getZ() + 0.5, false);
+        MovingObjectPosition hit = looking();
+        if (ready && hit != null && hit.getBlockPos().equals(web)) chip(web, "cuts itself out of the cobweb");
+    }
+
+    /** One tick of digging. */
+    private void chip(BlockPos p, String note) {
         if (!p.equals(digging) || ticksExisted - lastDig > 2) { stopDigging(); digging = p; }
         lastDig = ticksExisted;
         if (ticksExisted % 5 == 0) swingItem();
@@ -688,27 +772,23 @@ public class SparBot extends EntityPlayerMP {
         digWait = 5; // the pause every player has between blocks
         if (match != null) match.dug(p, was);
         worldObj.destroyBlock(p, false);
-        Coach.note(this, "digs steps to get out of the hole");
+        Coach.note(this, note);
     }
 
     private boolean solid(BlockPos p) { return worldObj.getBlockState(p).getBlock().getMaterial().blocksMovement(); }
 
-    private Vec3 eyes() { return new Vec3(posX, posY + getEyeHeight(), posZ); }
+    Vec3 eyes() { return new Vec3(posX, posY + getEyeHeight(), posZ); }
 
     // ---- fighting ----
 
     private void click() {
         stats.swings++;
         clickTimes.addLast(ticksExisted);
-        while (clickTimes.getFirst() <= ticksExisted - 20) clickTimes.removeFirst();
     }
 
     /** Clicks in the last second. */
-    int cpsNow() {
-        int n = 0;
-        for (Integer t : clickTimes.toArray(new Integer[0])) if (t != null && t > ticksExisted - 20) n++;
-        return n;
-    }
+    int cpsNow() { return cps; }
+    private volatile int cps; // counted once a tick, as the screen reads it from another thread
 
     private void fight(boolean sees, double dist) {
         if (blockTicks > 0 && --blockTicks == 0) clearItemInUse();
@@ -728,6 +808,7 @@ public class SparBot extends EntityPlayerMP {
         setSprinting(freshSprint);
         attackTargetEntityWithCurrentItem(target);
         if (!lands) return;
+        lastHit = ticksExisted;
         if (freshSprint) {
             stats.sprintHits++;
             // a sprint hit uses up the extra knockback until sprint is reset, same as for a player
@@ -761,13 +842,13 @@ public class SparBot extends EntityPlayerMP {
         return hit != null && worldObj.rayTraceBlocks(eye, hit.hitVec, false, false, false) == null;
     }
 
-    private void aim(double x, double y, double z, boolean noisy) {
+    void aim(double x, double y, double z, boolean noisy) {
         double dx = x - posX, dy = y - (posY + getEyeHeight()), dz = z - posZ;
         double flat = Math.sqrt(dx * dx + dz * dz);
         turn((float) Math.toDegrees(Math.atan2(-dx, dz)), (float) -Math.toDegrees(Math.atan2(dy, flat)), noisy);
     }
 
-    private void turn(float yaw, float pitch, boolean noisy) {
+    void turn(float yaw, float pitch, boolean noisy) {
         if (!newFrame) return; // mouse movement only counts once per frame
         errYaw = errYaw * 0.9 + rand.nextGaussian() * skill.aimError * 0.44;
         errPitch = errPitch * 0.9 + rand.nextGaussian() * skill.aimError * 0.22;
@@ -781,9 +862,11 @@ public class SparBot extends EntityPlayerMP {
 
     // ---- items ----
 
-    private void use() {
+    void use() {
         ItemStack s = getHeldItem();
-        if (s != null) theItemInWorldManager.tryUseItem(this, worldObj, s);
+        if (s == null) return;
+        theItemInWorldManager.tryUseItem(this, worldObj, s);
+        if (s.stackSize <= 0 && getHeldItem() == s) inventory.setInventorySlotContents(inventory.currentItem, null);
     }
 
     private int find(Class<? extends Item> type) {
@@ -794,77 +877,23 @@ public class SparBot extends EntityPlayerMP {
         return -1;
     }
 
-    private int blocks() {
+    /** Whole blocks in its hotbar. Sand and gravel can't be bridged with. */
+    private int blocks(boolean bridge) {
         for (int i = 0; i < 9; i++) {
             ItemStack s = inventory.getStackInSlot(i);
-            if (s != null && s.getItem() instanceof ItemBlock && Block.getBlockFromItem(s.getItem()).isFullCube()) return i;
+            if (Gear.use(s, worldObj) == Gear.Use.BLOCK && !(bridge && Gear.falls(s))) return i;
         }
         return -1;
     }
 
-    private int weapon() {
+    /** Whatever hits hardest. */
+    int weapon() {
         int best = 0;
-        double top = -1;
-        for (int i = 0; i < 9; i++) {
-            ItemStack s = inventory.getStackInSlot(i);
-            double d = 0;
-            if (s != null) for (net.minecraft.entity.ai.attributes.AttributeModifier m :
-                    s.getAttributeModifiers().get("generic.attackDamage")) d += m.getAmount();
-            if (d > top) { top = d; best = i; }
-        }
+        for (int i = 1; i < 9; i++) if (Gear.damage(inventory.getStackInSlot(i)) > Gear.damage(inventory.getStackInSlot(best))) best = i;
         return best;
     }
 
-    private boolean isHealPot(ItemStack s) {
-        if (s == null || !(s.getItem() instanceof ItemPotion) || !ItemPotion.isSplash(s.getMetadata())) return false;
-        List<PotionEffect> effects = ((ItemPotion) s.getItem()).getEffects(s);
-        if (effects != null) for (PotionEffect e : effects) if (e.getPotionID() == Potion.heal.id) return true;
-        return false;
-    }
-
-    private boolean heal(Vec3 at, double dist) {
-        if (eating) {
-            if (isUsingItem()) { retreat(at, dist); return true; }
-            eating = false;
-        }
-        if (healthSeen.getFirst() > getMaxHealth() * 0.45f || getHealth() > getMaxHealth() * 0.6f) return false;
-        if (potCooldown == 0) {
-            int slot = -1, spare = -1;
-            for (int i = 0; i < 36; i++) if (isHealPot(inventory.getStackInSlot(i))) {
-                if (i < 9) { if (slot < 0) slot = i; } else if (spare < 0) spare = i;
-            }
-            if (slot >= 0) {
-                boolean ready = hold(slot);
-                turn(rotationYaw, 88, false); // it has to look down first
-                setSprinting(false);
-                if (!ready || rotationPitch < 70) return true;
-                use();
-                potCooldown = skill.reaction * 3 / 50;
-                Coach.note(this, "threw a health pot at its feet before getting too low");
-                return true;
-            }
-            if (spare >= 0) { // refill the hotbar by hand, which takes time
-                int put = 1;
-                while (put < 8 && inventory.getStackInSlot(put) != null) put++;
-                ItemStack old = inventory.getStackInSlot(put);
-                inventory.setInventorySlotContents(put, inventory.getStackInSlot(spare));
-                inventory.setInventorySlotContents(spare, old);
-                busyTicks = skill.reaction * 3 / 50;
-                Coach.note(this, "had to stop and refill pots, which is a free hit for the other one");
-                return true;
-            }
-        }
-        int apple = find(ItemAppleGold.class);
-        if (apple < 0 || getAbsorptionAmount() > 0) return false;
-        if (inventory.currentItem != apple && !chance(skill.items * 0.3)) return false;
-        if (!hold(apple)) { retreat(at, dist); return true; }
-        use();
-        eating = isUsingItem();
-        if (eating) Coach.note(this, "backed off to eat a golden apple");
-        return eating;
-    }
-
-    private void retreat(Vec3 at, double dist) {
+    void retreat(Vec3 at, double dist) {
         aim(at.xCoord, at.yCoord + 1.4, at.zCoord, true);
         double yaw = Math.toRadians(rotationYaw);
         boolean safe = ground(posX + Math.sin(yaw) * 0.9, posZ - Math.cos(yaw) * 0.9);
