@@ -4,14 +4,19 @@ PvP sparring bots for Minecraft 1.8.9 (Forge). Fight one, team up with one in a 
 
 > **Use a throwaway world.** Starting a match replaces your whole inventory and does not give it back.
 
+| Minecraft | Loader | Branch | Status |
+| --- | --- | --- | --- |
+| 1.8.9 | Forge | `1.8.9`, this page | stable |
+| 1.21.11 | Fabric | [`1.21.11`](https://github.com/ch3ddarch33se/sparbot/tree/1.21.11) | beta |
+
+They are separate mods with different features. Everything below is about the 1.8.9 one.
+
 ## Install
 
 1. Install Forge for Minecraft 1.8.9 (built against 11.15.1.2318).
-2. Download `sparbot-1.2.1.jar` from [Releases](https://github.com/ch3ddarch33se/sparbot/releases) and put it in your `mods` folder.
+2. Download `sparbot-1.2.1.jar` from [the latest 1.8.9 release](https://github.com/ch3ddarch33se/sparbot/releases/latest) and put it in your `mods` folder.
 
 Forge is the only requirement. The mod does not change any game code, so it should get along with other mods.
-
-Each Minecraft version has its own branch. This one is on [`1.8.9`](https://github.com/ch3ddarch33se/sparbot/tree/1.8.9), and `main` has the same code.
 
 ## Use
 
