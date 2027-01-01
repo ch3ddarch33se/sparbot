@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "sparbot",
+  "version": "${version}",
+  "name": "SparBot",
+  "description": "A PvP sparring partner for your own worlds. Disabled on servers.",
+  "authors": ["ch3ddarch33se"],
+  "contact": {"homepage": "https://github.com/ch3ddarch33se/sparbot"},
+  "license": "Apache-2.0",
+  "environment": "client",
+  "entrypoints": {"client": ["sparbot.SparMod"]},
+  "mixins": ["sparbot.mixins.json"],
+  "depends": {"fabricloader": ">=${loader}", "minecraft": "~${mc}", "java": ">=${java}", "fabric-api": "*"}
+}

@@ -1,0 +1,9 @@
+pluginManagement {
+    resolutionStrategy { eachPlugin { if (requested.id.id.startsWith('net.fabricmc.fabric-loom')) useModule("net.fabricmc:fabric-loom:${requested.version}") } }
+    repositories {
+        maven { url = 'https://maven.fabricmc.net/' }
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+rootProject.name = 'sparbot-modern'

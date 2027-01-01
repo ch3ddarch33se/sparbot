@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "sparbot.mixin",
+  "compatibilityLevel": "JAVA_${java}",
+  "mixins": ["LevelMixin", "ServerLevelMixin", "ServerAccess", "ConnectionAccess", "ListenerAccess", "AdvancementsMixin", "PlayerListMixin"],
+  "injectors": {"defaultRequire": 1}
+}
